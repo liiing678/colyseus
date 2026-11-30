@@ -1897,15 +1897,19 @@ export class Room<T extends RoomOptions = RoomOptions> {
     if (isWaitingReconnection) {
       const reconnectionToken = connectionOptions?.reconnectionToken;
       if (reconnectionToken && this._reconnections[reconnectionToken]?.[0] === sessionId) {
+        //
+        // Cancel the old seat synchronously *before* resolving the deferred so
+        // the seat-lifecycle is: leave → reserve → reconnect → cancel-old → expire.
+        // The seat timeout was already cleared; now delete the reservation so no
+        // late timeout can trigger a second #_onAfterLeave / 'leave' event.
+        // Keep _reconnections[token] intact — _onLeave uses it to detect the
+        // pending reconnection and skips its own #_onAfterLeave.
+        //
+        delete this._reservedSeats[sessionId];
+
         this.clients.push(client);
-        // After push (no leak on a failed join), before onReconnect; overwrites
-        // the dropped session's stale entry.
         this._inputController?.register(sessionId, client);
 
-        //
-        // await for reconnection:
-        // (end user may customize the reconnection token at this step)
-        //
         await this._reconnections[reconnectionToken]?.[1].resolve(client);
 
         try {
@@ -2562,7 +2566,7 @@ export class Room<T extends RoomOptions = RoomOptions> {
     const willDispose = await this.#_decrementClientCount();
 
     // trigger 'leave' only if seat reservation has been fully consumed
-    if (this._reservedSeats[client.sessionId] === undefined) {
+    if (client.state !== ClientState.RECONNECTED && this._reservedSeats[client.sessionId] === undefined) {
       // Session fully gone — drop its accessor. No identity check needed: a
       // successful reconnect skips this finalizer, so the entry is always this client's.
       this._inputController?.release(client.sessionId);
