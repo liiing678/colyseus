@@ -1,0 +1,59 @@
+{
+  "name": "@colyseus/schema",
+  "version": "5.0.52",
+  "description": "Automatic state replication for multiplayer games. Mutate plain objects, and every client gets a live, typed mirror through delta encoding.",
+  "type": "module",
+  "bin": {
+    "schema-codegen": "bin/schema-codegen",
+    "schema-debug": "bin/schema-debug"
+  },
+  "scripts": {
+    "build": "tsx ../../build.ts"
+  },
+  "files": [
+    "src",
+    "build",
+    "bin"
+  ],
+  "types": "./build/index.d.ts",
+  "main": "./build/index.cjs",
+  "module": "./build/index.mjs",
+  "browser": "./build/index.js",
+  "exports": {
+    ".": {
+      "browser": "./build/index.mjs",
+      "module-sync": "./build/index.mjs",
+      "import": "./build/index.mjs",
+      "require": "./build/index.cjs",
+      "types": "./build/index.d.ts"
+    },
+    "./input": {
+      "browser": "./build/input/index.mjs",
+      "module-sync": "./build/input/index.mjs",
+      "import": "./build/input/index.mjs",
+      "require": "./build/input/index.cjs",
+      "types": "./build/input/index.d.ts"
+    }
+  },
+  "repository": {
+    "url": "git://github.com/colyseus/schema.git",
+    "type": "git"
+  },
+  "keywords": [
+    "schema",
+    "binary",
+    "serialization",
+    "serializer",
+    "netcode"
+  ],
+  "author": "Endel Dreyer",
+  "license": "MIT",
+  "peerDependencies": {
+    "typescript": ">=5.0.0"
+  },
+  "peerDependenciesMeta": {
+    "typescript": {
+      "optional": true
+    }
+  }
+}

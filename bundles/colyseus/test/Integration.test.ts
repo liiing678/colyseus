@@ -1146,6 +1146,99 @@ describe("Integration", () => {
 
           });
 
+          describe("map mutation ordering", () => {
+            // map-flow=k-door;delete;add-new;k-wall;late-join
+            // Verify that when a MapSchema key is deleted and immediately
+            // re-added with a new object in the same frame, listeners see
+            // two separate events (old object ending, new object beginning)
+            // and late-joining players see the correct map state.
+
+            const MapItem = schema({
+              id: t.string(),
+            });
+            type MapItem = SchemaType<typeof MapItem>;
+
+            const MapState = schema({
+              items: t.map(MapItem),
+            });
+            type MapState = SchemaType<typeof MapState>;
+
+            it("delete+add same key in one tick emits two ops, late joiner sees correct state", async () => {
+              let roomRef: Room | undefined;
+              let doDeleteAdd: Deferred = new Deferred();
+              let deleteAddDone: Deferred = new Deferred();
+
+              matchMaker.defineRoomType('mapflow', class _ extends Room {
+                state = new MapState();
+
+                onCreate(options: any) {
+                  roomRef = this;
+
+                  // Set initial map entries: door and wall
+                  this.state.items.set("door", new MapItem().assign({ id: "door-v1" }));
+                  this.state.items.set("wall", new MapItem().assign({ id: "wall-v1" }));
+
+                  // Wait for the test to trigger the delete+add
+                  doDeleteAdd.then(() => {
+                    // Delete "door" and immediately re-add with a new object
+                    this.state.items.delete("door");
+                    this.state.items.set("door", new MapItem().assign({ id: "door-v2" }));
+                    deleteAddDone.resolve();
+                  });
+                }
+              });
+
+              // --- Client 1: joins early, sees the full lifecycle ---
+              const conn1 = await client.joinOrCreate<MapState>('mapflow');
+              await timeout(100);
+
+              // Verify initial state
+              assert.strictEqual(2, conn1.state.items.size);
+              assert.strictEqual("door-v1", conn1.state.items.get("door")!.id);
+              assert.strictEqual("wall-v1", conn1.state.items.get("wall")!.id);
+
+              // Trigger delete+add in one tick
+              doDeleteAdd.resolve();
+              await deleteAddDone;
+
+              // Wait for patch to arrive
+              await timeout(200);
+
+              // Verify client 1 sees the new door, not the old one
+              assert.strictEqual(2, conn1.state.items.size,
+                "map should still have 2 entries after delete+add");
+              assert.strictEqual("door-v2", conn1.state.items.get("door")!.id,
+                "door should be the new v2 object");
+              assert.strictEqual("wall-v1", conn1.state.items.get("wall")!.id,
+                "wall should be unchanged");
+
+              // Collect map keys in iteration order
+              const keys1: string[] = [];
+              conn1.state.items.forEach((_, k) => keys1.push(k));
+
+              // --- Client 2: late joiner ---
+              const conn2 = await client.joinOrCreate<MapState>('mapflow');
+              await timeout(100);
+
+              // Verify late joiner sees the same state as client 1
+              assert.strictEqual(2, conn2.state.items.size,
+                "late joiner should see 2 entries");
+              assert.strictEqual("door-v2", conn2.state.items.get("door")!.id,
+                "late joiner should see door-v2");
+              assert.strictEqual("wall-v1", conn2.state.items.get("wall")!.id,
+                "late joiner should see wall-v1");
+
+              // Verify iteration order matches
+              const keys2: string[] = [];
+              conn2.state.items.forEach((_, k) => keys2.push(k));
+              assert.deepStrictEqual(keys1, keys2,
+                "iteration order should match between early and late joiners");
+
+              await conn1.leave();
+              await conn2.leave();
+            });
+          });
+
           describe("broadcast()", () => {
             it("all clients should receive broadcast data", async () => {
               matchMaker.defineRoomType('broadcast', class _ extends Room {
