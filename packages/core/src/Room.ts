@@ -2226,6 +2226,21 @@ export class Room<T extends RoomOptions = RoomOptions> {
   }
 
   private sendFullState(client: Client): void {
+    // Discard pending encoder changes when this is the only JOINED
+    // client so the full-state snapshot and the next broadcastPatch
+    // delta stay on opposite sides of a clean patch boundary.  Late
+    // joiners then share the same boundary as continuously connected
+    // clients: the snapshot is the authoritative starting point, and
+    // deltas from before it are skipped.
+    let hasOtherJoined = false;
+    for (let i = 0; i < this.clients.length; i++) {
+      const c = this.clients[i];
+      if (c !== client && c.state === ClientState.JOINED) {
+        hasOtherJoined = true; break;
+      }
+    }
+    if (!hasOtherJoined) { this._serializer.applyPatches([], this.state); }
+
     client.raw(this._serializer.getFullState(
       client,
       this._inputController !== undefined ? { sNow: this.clock.elapsedTime } : undefined,
