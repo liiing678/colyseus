@@ -35,7 +35,15 @@ export class SchemaSerializer<T extends Schema = any> implements Serializer<T> {
         // reconcile, skip the bookkeeping (measured +10-25% on large
         // states). Patches stay additive. Older @colyseus/schema
         // resolutions lack decodeResync — degrade to the additive decode.
+        //
+        // Clear stale root callbacks before reconciliation: callbacks
+        // registered in the previous session can reference ref-ids that
+        // decodeResync will remove from the tree. If left intact those
+        // callbacks fire on the next delta and resurrect already-deleted
+        // objects ("ghosts") — the snapshot would replace state but old
+        // callbacks would re-add ghosts on the very next patch.
         if (this.decoder.root.refs.size > 1 && typeof this.decoder.decodeResync === "function") {
+            this.decoder.root.callbacks = {};
             this.decoder.decodeResync(encodedState, it);
         } else {
             this.decoder.decode(encodedState, it);
